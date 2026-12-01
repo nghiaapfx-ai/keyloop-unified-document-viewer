@@ -1,0 +1,96 @@
+# Keyloop Unified Document Viewer
+
+## Scenario D
+
+The Unified Document Viewer is a .NET 10 API that combines vehicle documents from Sales and Service into one tenant-scoped response. It normalizes VINs, timestamps, and source-qualified document IDs; requests both sources concurrently; and returns available documents when one source fails.
+
+See the [system design](docs/SYSTEM_DESIGN.md) and the repository's [Copilot instructions](.github/copilot-instructions.md) for architecture, behavior, and code-generation rules.
+
+## Clean Architecture
+
+The solution is divided into four projects with dependencies flowing inward:
+
+- **Domain** — dependency-free business concepts, value objects, and rules.
+- **Application** — use cases, contracts, options, and interfaces; references Domain only.
+- **Infrastructure** — implementations for external clients, tenant-scoped memory cache, audit publishing, and development mock sources.
+- **Api** — Minimal API endpoints, request-context middleware, dependency injection, health checks, telemetry, and `ProblemDetails`.
+
+Automated tests are in `tests/Keyloop.UnifiedDocs.Tests`.
+
+## Prerequisites and commands
+
+Install the .NET 10 SDK. From the repository root:
+
+```bash
+dotnet restore
+dotnet build
+dotnet run --project src/Keyloop.UnifiedDocs.Api
+dotnet test
+```
+
+The development launch profile serves HTTP at `http://localhost:5245`. The API uses `dealer-default` when `X-Tenant-Id` is absent in Development. Mock endpoints are available in Development only.
+
+## HTTP examples
+
+The examples below use a valid 17-character VIN and assume the API is running at `http://localhost:5245`.
+
+### Normal lookup
+
+```bash
+curl -i \
+  -H 'X-Tenant-Id: dealer-default' \
+  -H 'X-Correlation-Id: read-001' \
+  'http://localhost:5245/api/v1/vehicles/1HGCM82633A004352/documents'
+```
+
+### Bypass the cache
+
+```bash
+curl -i \
+  -H 'X-Tenant-Id: dealer-default' \
+  'http://localhost:5245/api/v1/vehicles/1HGCM82633A004352/documents?bypassCache=true'
+```
+
+### Tenant isolation
+
+The cache key includes both tenant ID and normalized VIN. These requests use separate cache entries:
+
+```bash
+curl -i -H 'X-Tenant-Id: dealer-a' \
+  'http://localhost:5245/api/v1/vehicles/1HGCM82633A004352/documents'
+
+curl -i -H 'X-Tenant-Id: dealer-b' \
+  'http://localhost:5245/api/v1/vehicles/1HGCM82633A004352/documents'
+```
+
+### Mock source delay and failure controls
+
+The mock source endpoints accept `delayMs` and `fail`. These commands exercise each mock directly; `fail=true` returns HTTP 500, while a positive `delayMs` delays the response and observes request cancellation.
+
+```bash
+# Delayed but successful Sales response
+curl -i \
+  'http://localhost:5245/mock/sales/documents?vin=1HGCM82633A004352&delayMs=500'
+
+# One source fails while the other succeeds (partial-source scenario)
+curl -i \
+  'http://localhost:5245/mock/sales/documents?vin=1HGCM82633A004352&fail=true'
+curl -i \
+  'http://localhost:5245/mock/service/documents?vin=1HGCM82633A004352'
+
+# Both sources fail (total-source-failure scenario)
+curl -i \
+  'http://localhost:5245/mock/sales/documents?vin=1HGCM82633A004352&fail=true'
+curl -i \
+  'http://localhost:5245/mock/service/documents?vin=1HGCM82633A004352&fail=true'
+```
+
+The viewer's outbound clients call the mock paths with `vin`; they do not forward `delayMs` or `fail` from the viewer request. Aggregated partial- and total-failure behavior is exercised in the integration tests, which inject these query parameters into the downstream mock requests.
+
+## AI Collaboration Narrative
+
+GitHub Copilot was guided by the repository-level [Copilot instructions](.github/copilot-instructions.md) and the [system design](docs/SYSTEM_DESIGN.md). Work was requested in staged prompts—Domain, Application, Infrastructure, API, tests, and then a focused audit—so each layer could be checked against the architecture and response contract before proceeding.
+
+During verification, the audit caught and fixed two middleware edge cases: production health requests without a tenant were incorrectly given the development default, and `Response.Clear()` removed `X-Tenant-Id` from unhandled-exception responses. It also identified a missing regression test for caller cancellation and weak assertions around source outcomes and returned composite IDs; those tests were added or strengthened.
+
+Quality was checked with a successful `dotnet build`, a full `dotnet test` run (**23 passed, 0 failed**), and local HTTP smoke checks for health, invalid VIN handling, and a successful combined lookup. The integration tests use `WebApplicationFactory<Program>` and the in-memory test server to exercise mock-source success, partial failure, and total failure.

@@ -1,0 +1,36 @@
+@Keyloop.UnifiedDocs.Api_HostAddress = http://localhost:5245
+
+### Live health check
+GET {{Keyloop.UnifiedDocs.Api_HostAddress}}/health/live
+
+### Ready health check
+GET {{Keyloop.UnifiedDocs.Api_HostAddress}}/health/ready
+
+### Get unified vehicle documents
+GET {{Keyloop.UnifiedDocs.Api_HostAddress}}/api/v1/vehicles/1HGCM82633A004352/documents
+Accept: application/json
+X-Tenant-Id: dealer-default
+X-Correlation-Id: unified-docs-manual-test
+
+### Bypass the document cache
+GET {{Keyloop.UnifiedDocs.Api_HostAddress}}/api/v1/vehicles/1HGCM82633A004352/documents?bypassCache=true
+Accept: application/json
+X-Tenant-Id: dealer-default
+X-Correlation-Id: unified-docs-cache-bypass
+
+### Invalid VIN
+GET {{Keyloop.UnifiedDocs.Api_HostAddress}}/api/v1/vehicles/invalid-vin-value/documents
+Accept: application/problem+json
+X-Tenant-Id: dealer-default
+
+### Mock Sales source failure
+GET {{Keyloop.UnifiedDocs.Api_HostAddress}}/mock/sales/documents?vin=1HGCM82633A004352&fail=true
+Accept: application/json
+X-Tenant-Id: dealer-default
+
+### Mock delayed Service source
+GET {{Keyloop.UnifiedDocs.Api_HostAddress}}/mock/service/documents?vin=1HGCM82633A004352&delayMs=200
+Accept: application/json
+X-Tenant-Id: dealer-default
+
+###

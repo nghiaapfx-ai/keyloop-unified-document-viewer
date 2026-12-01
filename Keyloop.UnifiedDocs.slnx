@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Keyloop.UnifiedDocs.Api/Keyloop.UnifiedDocs.Api.csproj" />
+    <Project Path="src/Keyloop.UnifiedDocs.Application/Keyloop.UnifiedDocs.Application.csproj" />
+    <Project Path="src/Keyloop.UnifiedDocs.Domain/Keyloop.UnifiedDocs.Domain.csproj" />
+    <Project Path="src/Keyloop.UnifiedDocs.Infrastructure/Keyloop.UnifiedDocs.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Keyloop.UnifiedDocs.Tests/Keyloop.UnifiedDocs.Tests.csproj" />
+  </Folder>
+</Solution>
