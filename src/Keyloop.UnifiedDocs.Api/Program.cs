@@ -11,13 +11,33 @@ using Keyloop.UnifiedDocs.Infrastructure.Clients;
 using Keyloop.UnifiedDocs.Infrastructure.Context;
 using Keyloop.UnifiedDocs.Infrastructure.Mocks;
 using Microsoft.Extensions.Options;
+using Microsoft.OpenApi;
 
 var builder = WebApplication.CreateBuilder(args);
 
 var externalSystemsBaseAddress = new Uri(
     builder.Configuration["ExternalSystems:BaseAddress"] ?? "http://localhost:5245");
+var httpsPort = builder.Configuration.GetValue<int?>("HttpsRedirection:HttpsPort")
+    ?? builder.Configuration.GetValue<int?>("HTTPS_PORT")
+    ?? builder.Configuration.GetValue<int?>("ANCM_HTTPS_PORT")
+    ?? TryGetHttpsPort(builder.Configuration["Kestrel:Endpoints:Https:Url"])
+    ?? TryGetHttpsPort(builder.Configuration["ASPNETCORE_URLS"])
+    ?? TryGetHttpsPort(builder.WebHost.GetSetting("urls"));
+var useHttpsRedirection = httpsPort is > 0 and <= 65535;
 
 builder.Services.AddOpenApi();
+if (useHttpsRedirection)
+{
+    builder.Services.AddHttpsRedirection(options => options.HttpsPort = httpsPort);
+}
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen(options =>
+    options.SwaggerDoc("v1", new OpenApiInfo
+    {
+        Title = "Keyloop Unified Document Viewer API",
+        Version = "v1",
+        Description = "Combines vehicle documents from Sales and Service systems."
+    }));
 builder.Services.AddProblemDetails();
 builder.Services.AddHealthChecks();
 builder.Services.AddMemoryCache();
@@ -55,12 +75,21 @@ builder.Services.AddTransient<IExternalDocumentClient>(serviceProvider =>
 var app = builder.Build();
 
 app.UseMiddleware<RequestContextMiddleware>();
-app.UseHttpsRedirection();
+if (useHttpsRedirection)
+{
+    app.UseHttpsRedirection();
+}
 
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
     app.MapMockExternalEndpoints();
+}
+
+if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("EnableSwagger"))
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
 }
 
 app.MapHealthChecks(
@@ -70,5 +99,23 @@ app.MapHealthChecks("/health/ready");
 app.MapDocumentsEndpoints();
 
 app.Run();
+
+static int? TryGetHttpsPort(string? urls)
+{
+    if (string.IsNullOrWhiteSpace(urls))
+    {
+        return null;
+    }
+
+    foreach (var url in urls.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+    {
+        if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps)
+        {
+            return uri.Port;
+        }
+    }
+
+    return null;
+}
 
 public partial class Program { }

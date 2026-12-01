@@ -9,8 +9,20 @@ public static class MockExternalEndpoints
 {
     public static IEndpointRouteBuilder MapMockExternalEndpoints(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/mock/sales/documents", GetSalesDocumentsAsync);
-        endpoints.MapGet("/mock/service/documents", GetServiceDocumentsAsync);
+        endpoints.MapGet("/mock/sales/documents", GetSalesDocumentsAsync)
+            .WithName("GetMockSalesDocuments")
+            .WithSummary("Get mock Sales documents")
+            .WithDescription("Returns sample Sales documents for a VIN, or simulates delay and source failure.")
+            .Produces<RawExternalDocument[]>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status500InternalServerError);
+        endpoints.MapGet("/mock/service/documents", GetServiceDocumentsAsync)
+            .WithName("GetMockServiceDocuments")
+            .WithSummary("Get mock Service documents")
+            .WithDescription("Returns sample Service documents for a VIN, or simulates delay and source failure.")
+            .Produces<RawExternalDocument[]>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status500InternalServerError);
         return endpoints;
     }
 

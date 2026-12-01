@@ -4,6 +4,7 @@ using Keyloop.UnifiedDocs.Infrastructure.Clients;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Keyloop.UnifiedDocs.Tests.Integration;
@@ -73,6 +74,58 @@ public sealed class DocumentsEndpointTests
         Assert.Equal(503, body.RootElement.GetProperty("status").GetInt32());
     }
 
+    [Fact]
+    public async Task Swagger_ui_and_document_include_api_and_mock_endpoints()
+    {
+        using var factory = new DocumentsApiFactory();
+        using var client = factory.CreateClient();
+
+        using var uiResponse = await client.GetAsync("/swagger/index.html");
+        using var documentResponse = await client.GetAsync("/swagger/v1/swagger.json");
+        using var document = await JsonDocument.ParseAsync(await documentResponse.Content.ReadAsStreamAsync());
+        var paths = document.RootElement.GetProperty("paths");
+        var documentOperation = paths
+            .GetProperty("/api/v1/vehicles/{vin}/documents")
+            .GetProperty("get");
+        var mockSalesOperation = paths
+            .GetProperty("/mock/sales/documents")
+            .GetProperty("get");
+        var mockServiceOperation = paths
+            .GetProperty("/mock/service/documents")
+            .GetProperty("get");
+
+        Assert.Equal(HttpStatusCode.OK, uiResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, documentResponse.StatusCode);
+        Assert.Equal("Get unified vehicle documents", documentOperation.GetProperty("summary").GetString());
+        Assert.True(documentOperation.GetProperty("responses").TryGetProperty("200", out _));
+        Assert.True(documentOperation.GetProperty("responses").TryGetProperty("400", out _));
+        Assert.True(documentOperation.GetProperty("responses").TryGetProperty("503", out _));
+        Assert.False(string.IsNullOrWhiteSpace(mockSalesOperation.GetProperty("summary").GetString()));
+        Assert.True(mockSalesOperation.GetProperty("responses").TryGetProperty("400", out _));
+        Assert.True(mockSalesOperation.GetProperty("responses").TryGetProperty("500", out _));
+        Assert.True(mockSalesOperation.GetProperty("responses").TryGetProperty("200", out _));
+        Assert.False(string.IsNullOrWhiteSpace(mockServiceOperation.GetProperty("summary").GetString()));
+        Assert.True(mockServiceOperation.GetProperty("responses").TryGetProperty("400", out _));
+        Assert.True(mockServiceOperation.GetProperty("responses").TryGetProperty("500", out _));
+        Assert.True(mockServiceOperation.GetProperty("responses").TryGetProperty("200", out _));
+    }
+
+    [Fact]
+    public async Task Swagger_can_be_enabled_outside_development_by_configuration()
+    {
+        using var factory = new DocumentsApiFactory(
+            environmentName: "Production",
+            enableSwagger: true);
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync("/swagger/v1/swagger.json");
+        using var document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+        var paths = document.RootElement.GetProperty("paths");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(paths.TryGetProperty("/api/v1/vehicles/{vin}/documents", out _));
+    }
+
     private static HttpRequestMessage CreateRequest()
     {
         var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/vehicles/{Vin}/documents");
@@ -81,11 +134,25 @@ public sealed class DocumentsEndpointTests
         return request;
     }
 
-    private sealed class DocumentsApiFactory(bool failSales = false, bool failService = false)
+    private sealed class DocumentsApiFactory(
+        bool failSales = false,
+        bool failService = false,
+        string environmentName = "Development",
+        bool enableSwagger = false)
         : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
+            builder.UseEnvironment(environmentName);
+            if (enableSwagger)
+            {
+                builder.ConfigureAppConfiguration((_, configuration) =>
+                    configuration.AddInMemoryCollection(new Dictionary<string, string?>
+                    {
+                        ["EnableSwagger"] = "true"
+                    }));
+            }
+
             builder.ConfigureTestServices(services =>
             {
                 services

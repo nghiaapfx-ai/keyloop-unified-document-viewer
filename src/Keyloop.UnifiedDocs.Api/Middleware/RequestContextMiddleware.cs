@@ -43,7 +43,8 @@ public sealed class RequestContextMiddleware
         {
             if (!_environment.IsDevelopment())
             {
-                if (context.Request.Path.StartsWithSegments("/health"))
+                if (context.Request.Path.StartsWithSegments("/health") ||
+                    context.Request.Path.StartsWithSegments("/swagger"))
                 {
                     await InvokeNextAsync(context, correlationId, null);
                 }

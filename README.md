@@ -30,6 +30,8 @@ dotnet test
 
 The development launch profile serves HTTP at `http://localhost:5245`. The API uses `dealer-default` when `X-Tenant-Id` is absent in Development. Mock endpoints are available in Development only.
 
+In Development, open Swagger UI at `http://localhost:5245/swagger` for interactive API testing. Swagger can also be enabled in another environment by setting `EnableSwagger` to `true`.
+
 ## HTTP examples
 
 The examples below use a valid 17-character VIN and assume the API is running at `http://localhost:5245`.
