@@ -17,6 +17,15 @@ The solution is divided into four projects with dependencies flowing inward:
 
 Automated tests are in `tests/Keyloop.UnifiedDocs.Tests`.
 
+### Request Data Flow
+
+1. **Context & Validation (`Api`):** `RequestContextMiddleware` extracts/propagates `X-Tenant-Id` and `X-Correlation-Id` into structured logs and response headers; the endpoint validates the 17-character VIN (`400 ProblemDetails` on invalid input).
+2. **Tenant-Scoped Cache (`Application`):** Looks up `docs:{tenantId}:{vin}` in `IMemoryCache` to serve repeat requests (`fromCache: true`) while strictly isolating tenant data.
+3. **Concurrent Fan-Out & Timeout Isolation (`Application` + `Infrastructure`):** Calls `Sales` and `Service` clients in parallel (`Task.WhenAll`) using linked `CancellationTokenSource` timeouts per branch.
+4. **Normalization & Graceful Degradation:** Normalizes IDs (`SALES:...`, `SERVICE:...`) and UTC timestamps, sorts newest first, caches the result, and returns `200 OK` (with `partialFailure: true` if one branch failed/timed out) or `503 Service Unavailable` (`ProblemDetails`) if all sources fail.
+
+For the full end-to-end flow diagram and step-by-step breakdown, see [`docs/SYSTEM_DESIGN.md`](docs/SYSTEM_DESIGN.md#request-data-flow).
+
 ## Prerequisites and commands
 
 Install the .NET 10 SDK. From the repository root:
