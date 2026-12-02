@@ -93,6 +93,15 @@ flowchart LR
 6. The use case assigns source states, qualifies document IDs with their source, normalizes timestamps to UTC, merges available results, and sorts by `CreatedAtUtc` descending. It updates or reads the cache according to the cache policy and attempts best-effort audit recording.
 7. The API maps a complete or partial result to `200 OK`, maps total source failure without a usable cache hit to `503 Service Unavailable` with `ProblemDetails`, and returns the correlation ID in the response header.
 
+### Request Data Flow
+
+1. **Context & Validation (`Api`):** `RequestContextMiddleware` extracts/propagates `X-Tenant-Id` and `X-Correlation-Id` into structured logs and response headers; the endpoint validates the 17-character VIN (`400 ProblemDetails` on invalid input).
+2. **Tenant-Scoped Cache (`Application`):** Looks up `docs:{tenantId}:{vin}` in `IMemoryCache` to serve repeat requests (`fromCache: true`) while strictly isolating tenant data.
+3. **Concurrent Fan-Out & Timeout Isolation (`Application` + `Infrastructure`):** Calls `Sales` and `Service` clients in parallel (`Task.WhenAll`) using linked `CancellationTokenSource` timeouts per branch.
+4. **Normalization & Graceful Degradation:** Normalizes IDs (`SALES:...`, `SERVICE:...`) and UTC timestamps, sorts newest first, caches the result, and returns `200 OK` (with `partialFailure: true` if one branch failed/timed out) or `503 Service Unavailable` (`ProblemDetails`) if all sources fail.
+
+For the full end-to-end flow diagram and step-by-step breakdown, see [`docs/SYSTEM_DESIGN.md`](docs/SYSTEM_DESIGN.md#request-data-flow).
+
 ## 4. API and outcome contract
 
 The document response should include the normalized VIN, the document collection, `PartialFailure`, and an explicit state for each source (`Ok`, `Error`, or `Timeout`). Successful empty results remain distinguishable from unavailable sources.
@@ -160,57 +169,3 @@ Use GenAI as an engineering assistant for bounded work: explain design alternati
 - Verify generated changes with code review, focused automated tests (including one-source timeout/failure and total-failure cases), and build/type checks. Treat generated explanations and tests as proposals, not evidence that behavior is correct.
 - Do not allow generated code to deploy, modify production data, or change security-sensitive configuration without explicit human review and authorization.
 
-## Request Data Flow
-
-The following diagram illustrates the end-to-end execution path for `GET /api/v1/vehicles/{vin}/documents`:
-
-```text
-Client / Swagger UI
-       │
-       │  GET /api/v1/vehicles/{vin}/documents
-       │  Headers: X-Tenant-Id, X-Correlation-Id (optional)
-       ▼
-┌──────────────────────────────────────────────────────────┐
-│ 1. API & Middleware Layer (Keyloop.UnifiedDocs.Api)      │
-│  • RequestContextMiddleware:                             │
-│    - Extract or default X-Tenant-Id & X-Correlation-Id   │
-│    - Attach to IRequestContext, Log Scope & Response     │
-│  • Endpoint Input Validation:                            │
-│    - Validate 17-character alphanumeric VIN format       │
-│    - Invalid VIN -> 400 Bad Request (ProblemDetails)     │
-└──────────────────────────────┬───────────────────────────┘
-                               │ Validated Query (VIN, TenantId, CorrelationId)
-                               ▼
-┌──────────────────────────────────────────────────────────┐
-│ 2. Application Layer (DocumentAggregationService)        │
-│  • Tenant-Scoped Cache Lookup:                           │
-│    - Key: "docs:{tenantId}:{normalizedVin}"              │
-│    - Cache Hit -> Return 200 OK (fromCache: true)        │
-│  • Cache Miss -> Concurrent Fan-Out (Task.WhenAll):      │
-│    ├──► Branch A: ISalesDocumentClient (Linked CTS)      │
-│    └──► Branch B: IServiceDocumentClient (Linked CTS)    │
-└──────────────┬───────────────────────────┬───────────────┘
-               │                           │
-               ▼                           ▼
-┌────────────────────────────┐ ┌────────────────────────────┐
-│ 3a. Sales Adapter          │ │ 3b. Service Adapter        │
-│  • Propagate Context Hdrs  │ │  • Propagate Context Hdrs  │
-│  • Per-Branch Timeout      │ │  • Per-Branch Timeout      │
-│  • Map Sales DTO -> Domain │ │  • Map Service DTO -> Domain│
-└──────────────┬─────────────┘ └─────────────┬──────────────┘
-               │ (Success / Timeout / Error) │
-               └──────────────┬──────────────┘
-                              ▼
-┌──────────────────────────────────────────────────────────┐
-│ 4. Normalization, Resilience & Response Decision         │
-│  • All sources failed or timed out?                      │
-│    └──► Yes: Return 503 Service Unavailable (ProblemDetails)
-│  • At least one source succeeded:                        │
-│    - Normalize IDs: "{SOURCE}:{EXTERNAL_ID}"             │
-│    - Convert timestamps -> UTC (CreatedAtUtc)            │
-│    - Merge & sort descending by CreatedAtUtc             │
-│    - Set partialFailure = true if any branch failed      │
-│    - Record per-source status (Succeeded/TimedOut/Failed)│
-│    - Store in IMemoryCache (tenant-scoped TTL)           │
-│    └──► Return 200 OK (UnifiedDocumentsResponse)         │
-└──────────────────────────────────────────────────────────┘
