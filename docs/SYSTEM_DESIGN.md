@@ -149,6 +149,45 @@ Client / Swagger UI
 └──────────────────────────────────────────────────────────┘
 ```
 
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Client as Client / Swagger UI
+    participant API as Aggregation API
+    participant Cache as Tenant Cache (IMemoryCache)
+    participant Sales as Sales API
+    participant Service as Service API
+
+    Client->>API: GET /api/v1/vehicles/{vin}/documents<br/>(X-Tenant-Id, X-Correlation-Id)
+    API->>API: Extract context & validate 17-char VIN
+
+    alt Invalid VIN format
+        API-->>Client: 400 Bad Request (ProblemDetails)
+    else Valid VIN
+        API->>Cache: Lookup "docs:{tenantId}:{vin}"
+        alt Cache Hit
+            Cache-->>API: Cached documents
+            API-->>Client: 200 OK (fromCache: true)
+        else Cache Miss
+            par Query both systems concurrently (per-branch timeout)
+                API->>Sales: Fetch sales documents (with Tenant & Correlation headers)
+                Sales-->>API: Sales documents or timeout/error
+            and
+                API->>Service: Fetch service documents (with Tenant & Correlation headers)
+                Service-->>API: Service documents or timeout/error
+            end
+
+            alt Both sources failed or timed out
+                API-->>Client: 503 Service Unavailable (ProblemDetails)
+            else At least one source succeeded
+                API->>API: Normalize IDs ({SOURCE}:{ID}), UTC timestamps & sort desc
+                API->>Cache: Store tenant-scoped result (TTL)
+                API-->>Client: 200 OK (documents + partialFailure flag & source status)
+            end
+        end
+    end
+```
+
 ## 4. API and outcome contract
 
 The document response should include the normalized VIN, the document collection, `PartialFailure`, and an explicit state for each source (`Ok`, `Error`, or `Timeout`). Successful empty results remain distinguishable from unavailable sources.
