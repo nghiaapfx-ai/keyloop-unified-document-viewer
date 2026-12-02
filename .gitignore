@@ -481,3 +481,4 @@ $RECYCLE.BIN/
 # Vim temporary swap files
 *.swp
 WALKTHROUGH_SCRIPT.md
+retest.sh

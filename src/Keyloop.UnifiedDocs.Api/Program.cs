@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Keyloop.UnifiedDocs.Api.Endpoints;
 using Keyloop.UnifiedDocs.Api.Middleware;
+using Keyloop.UnifiedDocs.Api.OpenApi;
 using Keyloop.UnifiedDocs.Api.Observability;
 using Keyloop.UnifiedDocs.Application.Abstractions;
 using Keyloop.UnifiedDocs.Application.Options;
@@ -32,12 +33,15 @@ if (useHttpsRedirection)
 }
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
+{
     options.SwaggerDoc("v1", new OpenApiInfo
     {
         Title = "Keyloop Unified Document Viewer API",
         Version = "v1",
         Description = "Combines vehicle documents from Sales and Service systems."
-    }));
+    });
+    options.OperationFilter<TenantContextHeadersOperationFilter>();
+});
 builder.Services.AddProblemDetails();
 builder.Services.AddHealthChecks();
 builder.Services.AddMemoryCache();

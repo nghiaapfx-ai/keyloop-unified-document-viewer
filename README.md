@@ -30,7 +30,32 @@ dotnet test
 
 The development launch profile serves HTTP at `http://localhost:5245`. The API uses `dealer-default` when `X-Tenant-Id` is absent in Development. Mock endpoints are available in Development only.
 
-In Development, open Swagger UI at `http://localhost:5245/swagger` for interactive API testing. Swagger can also be enabled in another environment by setting `EnableSwagger` to `true`.
+## Running & Testing via Swagger UI
+
+1. Start the API from the repository root:
+
+   ```bash
+   dotnet run --project src/Keyloop.UnifiedDocs.Api
+   ```
+
+2. Open `http://localhost:<port>/swagger` in a browser. The Development launch profile uses port `5245` (`http://localhost:5245/swagger`); if you configured port `5080`, use `http://localhost:5080/swagger`. Swagger UI is enabled in Development or when `EnableSwagger` is set to `true`.
+3. Expand **GET /api/v1/vehicles/{vin}/documents**, select **Try it out**, and run these scenarios:
+
+   - **Normal lookup:** Enter `WVWZZZ1JZ3W386752`. Optionally set `X-Tenant-Id` and `X-Correlation-Id`; in Development the tenant defaults to `dealer-default`, and a correlation ID is generated when omitted. Execute the request. Expect `200 OK`, both source states `Ok`, and merged documents with `SALES:` and `SERVICE:` IDs sorted by `CreatedAtUtc` descending.
+   - **Cache and tenant isolation:** Execute the same VIN with `X-Tenant-Id: dealer-a`. Execute it again without bypassing the cache; expect `"fromCache": true`. Change the header to `dealer-b` and execute again; expect `"fromCache": false` because that tenant has a separate cache entry.
+   - **Invalid VIN:** Enter `12` and execute; expect `400 Bad Request` with `ProblemDetails`.
+
+4. To exercise the source mocks, expand **GET /mock/sales/documents** or **GET /mock/service/documents** and choose **Try it out**. Enter the VIN, then set `fail=true` to receive a mock `500`, or set `delayMs` to delay the response. A partial source scenario is one mock failing while the other succeeds; total source failure is both mocks failing.
+
+   The mock query parameters apply to direct mock requests; the viewer's outbound clients send only `vin`. To verify the viewer's aggregated `200 OK` partial response and `503 ProblemDetails` total-failure response, run the integration tests, which inject `fail=true` into downstream mock requests:
+
+   ```bash
+   dotnet test tests/Keyloop.UnifiedDocs.Tests/Keyloop.UnifiedDocs.Tests.csproj \
+     --filter "FullyQualifiedName~Endpoint_returns_partial_success_when_a_mock_source_fails"
+
+   dotnet test tests/Keyloop.UnifiedDocs.Tests/Keyloop.UnifiedDocs.Tests.csproj \
+     --filter "FullyQualifiedName~Endpoint_returns_problem_details_when_both_mock_sources_fail"
+   ```
 
 ## HTTP examples
 
@@ -95,4 +120,4 @@ GitHub Copilot was guided by the repository-level [Copilot instructions](.github
 
 During verification, the audit caught and fixed two middleware edge cases: production health requests without a tenant were incorrectly given the development default, and `Response.Clear()` removed `X-Tenant-Id` from unhandled-exception responses. It also identified a missing regression test for caller cancellation and weak assertions around source outcomes and returned composite IDs; those tests were added or strengthened.
 
-Quality was checked with a successful `dotnet build`, a full `dotnet test` run (**23 passed, 0 failed**), and local HTTP smoke checks for health, invalid VIN handling, and a successful combined lookup. The integration tests use `WebApplicationFactory<Program>` and the in-memory test server to exercise mock-source success, partial failure, and total failure.
+Quality was checked with a successful `dotnet build`, a full `dotnet test` run (**25 passed, 0 failed**), and local HTTP smoke checks for health, invalid VIN handling, and a successful combined lookup. The integration tests use `WebApplicationFactory<Program>` and its in-memory test server to exercise mock-source success, partial failure, and total failure.

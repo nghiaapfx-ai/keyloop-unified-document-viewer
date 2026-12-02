@@ -100,6 +100,12 @@ public sealed class DocumentsEndpointTests
         Assert.True(documentOperation.GetProperty("responses").TryGetProperty("200", out _));
         Assert.True(documentOperation.GetProperty("responses").TryGetProperty("400", out _));
         Assert.True(documentOperation.GetProperty("responses").TryGetProperty("503", out _));
+        var headerParameters = documentOperation.GetProperty("parameters")
+            .EnumerateArray()
+            .Select(parameter => parameter.GetProperty("name").GetString())
+            .ToArray();
+        Assert.Contains("X-Tenant-Id", headerParameters);
+        Assert.Contains("X-Correlation-Id", headerParameters);
         Assert.False(string.IsNullOrWhiteSpace(mockSalesOperation.GetProperty("summary").GetString()));
         Assert.True(mockSalesOperation.GetProperty("responses").TryGetProperty("400", out _));
         Assert.True(mockSalesOperation.GetProperty("responses").TryGetProperty("500", out _));
