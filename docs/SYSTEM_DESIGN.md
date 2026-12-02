@@ -93,11 +93,11 @@ flowchart LR
 6. The use case assigns source states, qualifies document IDs with their source, normalizes timestamps to UTC, merges available results, and sorts by `CreatedAtUtc` descending. It updates or reads the cache according to the cache policy and attempts best-effort audit recording.
 7. The API maps a complete or partial result to `200 OK`, maps total source failure without a usable cache hit to `503 Service Unavailable` with `ProblemDetails`, and returns the correlation ID in the response header.
 
-### Request Data Flow
+## Request Data Flow
 
 The following diagram illustrates the end-to-end execution path for `GET /api/v1/vehicles/{vin}/documents`:
 
-```text
+
 Client / Swagger UI
        │
        │  GET /api/v1/vehicles/{vin}/documents
